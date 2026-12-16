@@ -1,10 +1,13 @@
+using System.Net;
+using System.Text.Json;
+using YMH219_Chatbot.Exceptions;
 using YMH219_Chatbot.Models;
 
 namespace YMH219_Chatbot.Services;
 
 /// <summary>
-/// Konuşma geçmişini bellek içi koleksiyonda (List&lt;Mesaj&gt;) tutarak bağlamı yöneten
-/// ve GeminiIstemcisi üzerinden asenkron sohbet akışını yürüten servis sınıfı.
+/// Konuşma geçmişini bellek içi koleksiyonda (List&lt;Mesaj&gt;) tutarak bağlamı yöneten,
+/// tüm ağ/API hatalarını kullanıcı dostu Türkçe mesajlara çeviren servis sınıfı.
 /// </summary>
 public sealed class ChatServisi : IChatServisi
 {
@@ -52,30 +55,84 @@ public sealed class ChatServisi : IChatServisi
     {
         if (string.IsNullOrWhiteSpace(kullaniciMetni))
         {
-            throw new ArgumentException("Gönderilecek mesaj boş olamaz.", nameof(kullaniciMetni));
+            throw new ChatServisiException(
+                ChatHataTuru.GecersizGirdi,
+                "Lütfen göndermek için bir mesaj yazın.");
+        }
+
+        if (!_ayarlar.ApiAnahtariTanimliMi)
+        {
+            throw new ChatServisiException(
+                ChatHataTuru.ApiAnahtariEksik,
+                "API anahtarı tanımlı değil. Sol paneldeki 'API Anahtarı' butonundan anahtarınızı girebilir veya GEMINI_API_KEY ortam değişkenini ayarlayabilirsiniz.");
         }
 
         Mesaj kullaniciMesaji = Mesaj.KullaniciOlustur(kullaniciMetni);
 
-        // API'ye gönderilecek geçici bağlam listesi: hata olursa _gecmis bozulmaz.
+        // Hata durumunda geçmişin bozulmaması için kopya liste üzerinden istek atılır.
         List<Mesaj> gonderilecekBaglam = [.. _gecmis, kullaniciMesaji];
 
-        GeminiYanit yanit = await _istemci.EtkilesimOlusturAsync(
-            apiKey: _ayarlar.ApiKey,
-            model: _ayarlar.Model,
-            gecmis: gonderilecekBaglam,
-            sistemTalimati: _ayarlar.SystemInstruction,
-            timeoutSaniye: _ayarlar.TimeoutSaniye,
-            iptal: iptal);
+        try
+        {
+            GeminiYanit yanit = await _istemci.EtkilesimOlusturAsync(
+                apiKey: _ayarlar.ApiKey,
+                model: _ayarlar.Model,
+                gecmis: gonderilecekBaglam,
+                sistemTalimati: _ayarlar.SystemInstruction,
+                timeoutSaniye: _ayarlar.TimeoutSaniye,
+                iptal: iptal);
 
-        Mesaj botMesaji = Mesaj.BotOlustur(yanit.Metin, _ayarlar.Model);
+            Mesaj botMesaji = Mesaj.BotOlustur(yanit.Metin, _ayarlar.Model);
 
-        // Yalnızca başarılı yanıttan sonra hem kullanıcı hem bot mesajı geçmişe işlenir.
-        _gecmis.Add(kullaniciMesaji);
-        _gecmis.Add(botMesaji);
-        SonToplamToken = yanit.ToplamToken;
+            _gecmis.Add(kullaniciMesaji);
+            _gecmis.Add(botMesaji);
+            SonToplamToken = yanit.ToplamToken;
 
-        return botMesaji;
+            return botMesaji;
+        }
+        catch (ChatServisiException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException ex) when (iptal.IsCancellationRequested)
+        {
+            throw new ChatServisiException(
+                ChatHataTuru.IptalEdildi,
+                "İstek iptal edildi.",
+                ex);
+        }
+        catch (TaskCanceledException ex)
+        {
+            throw new ChatServisiException(
+                ChatHataTuru.ZamanAsimi,
+                $"İstek zaman aşımına uğradı ({_ayarlar.TimeoutSaniye} sn). Bağlantınızı kontrol edip tekrar deneyin.",
+                ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw HttpHatasiniCevir(ex);
+        }
+        catch (JsonException ex)
+        {
+            throw new ChatServisiException(
+                ChatHataTuru.GecersizYanit,
+                "API'den beklenmeyen bir JSON yanıtı alındı.",
+                ex);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new ChatServisiException(
+                ChatHataTuru.SunucuHatasi,
+                $"Model yanıt üretemedi: {ex.Message}",
+                ex);
+        }
+        catch (Exception ex)
+        {
+            throw new ChatServisiException(
+                ChatHataTuru.Bilinmeyen,
+                $"Beklenmeyen bir hata oluştu: {ex.Message}",
+                ex);
+        }
     }
 
     public void GecmisiTemizle()
@@ -101,4 +158,32 @@ public sealed class ChatServisi : IChatServisi
             }
         }
     }
+
+    private static ChatServisiException HttpHatasiniCevir(HttpRequestException ex) => ex.StatusCode switch
+    {
+        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new ChatServisiException(
+            ChatHataTuru.YetkilendirmeHatasi,
+            "API anahtarı geçersiz veya yetkisiz (401/403). Lütfen Gemini API anahtarınızı kontrol edin.",
+            ex),
+        HttpStatusCode.NotFound => new ChatServisiException(
+            ChatHataTuru.ModelBulunamadi,
+            "Seçili model API tarafında bulunamadı (404). Farklı bir Gemini modeli seçip tekrar deneyin.",
+            ex),
+        HttpStatusCode.TooManyRequests => new ChatServisiException(
+            ChatHataTuru.KotaAsildi,
+            "API istek limiti aşıldı (429). Lütfen biraz bekleyip tekrar deneyin.",
+            ex),
+        HttpStatusCode.BadRequest => new ChatServisiException(
+            ChatHataTuru.GecersizGirdi,
+            $"API isteği reddetti (400): {ex.Message}",
+            ex),
+        >= HttpStatusCode.InternalServerError => new ChatServisiException(
+            ChatHataTuru.SunucuHatasi,
+            "Gemini sunucusunda geçici bir hata oluştu (5xx). Lütfen biraz sonra tekrar deneyin.",
+            ex),
+        _ => new ChatServisiException(
+            ChatHataTuru.AgHatasi,
+            "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.",
+            ex)
+    };
 }
