@@ -6,14 +6,16 @@ using YMH219_Chatbot.Services;
 namespace YMH219_Chatbot;
 
 /// <summary>
-/// Ana sohbet penceresi. İş mantığı içermez; tüm sohbet işlemlerini IChatServisi üzerinden yürütür.
+/// Ana sohbet penceresi. İş mantığı içermez; tüm sohbet işlemlerini IChatServisi ve IGecmisDeposu üzerinden yürütür.
 /// </summary>
 public sealed class Form1 : Form
 {
     private readonly Ayarlar _ayarlar;
     private readonly IChatServisi _chatServisi;
+    private readonly IGecmisDeposu _gecmisDeposu;
     private CancellationTokenSource? _istekIptal;
     private bool _istekSuruyor;
+    private bool _modelYukleniyor;
 
     // ── Renk Paleti ──────────────────────────────────────────────────────────
     private static readonly Color Arka = Color.FromArgb(17, 17, 23);
@@ -39,8 +41,11 @@ public sealed class Form1 : Form
     private Label _baslikLbl = null!;
     private Label _altBaslikLbl = null!;
     private Label _durumLbl = null!;
+    private ComboBox _modelCmb = null!;
     private TextBox _sistemRolTxt = null!;
     private Button _rolUygulaBtn = null!;
+    private Button _kaydetBtn = null!;
+    private Button _yukleBtn = null!;
     private Button _apiAnahtarBtn = null!;
     private Button _temizleBtn = null!;
     private SohbetPaneli _sohbetPaneli = null!;
@@ -51,12 +56,14 @@ public sealed class Form1 : Form
     {
     }
 
-    public Form1(Ayarlar ayarlar, IChatServisi? chatServisi = null)
+    public Form1(Ayarlar ayarlar, IChatServisi? chatServisi = null, IGecmisDeposu? gecmisDeposu = null)
     {
         _ayarlar = ayarlar;
         _chatServisi = chatServisi ?? new ChatServisi(_ayarlar);
+        _gecmisDeposu = gecmisDeposu ?? new GecmisDeposu();
 
         ArayuzuOlustur();
+        AcilistaGecmisiYukle();
         DurumuGuncelle();
 
         if (!_chatServisi.ApiAnahtariTanimliMi)
@@ -69,8 +76,8 @@ public sealed class Form1 : Form
     private void ArayuzuOlustur()
     {
         Text = "YMH219 Chatbot — Gemini Interactions API";
-        Size = new Size(1160, 740);
-        MinimumSize = new Size(900, 580);
+        Size = new Size(1180, 760);
+        MinimumSize = new Size(920, 620);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Arka;
         ForeColor = Yazi;
@@ -80,9 +87,10 @@ public sealed class Form1 : Form
         Panel solPanel = new()
         {
             Dock = DockStyle.Left,
-            Width = 285,
+            Width = 290,
             BackColor = YanPanel,
-            Padding = new Padding(18, 16, 18, 16)
+            AutoScroll = true,
+            Padding = new Padding(0, 0, 0, 16)
         };
         solPanel.Paint += (_, e) =>
         {
@@ -108,14 +116,47 @@ public sealed class Form1 : Form
             Location = new Point(19, 46)
         };
 
-        int y = 84;
+        int y = 82;
+        Label modelBaslik = BolumEtiketi("MODEL SEÇİMİ", y);
+        y += 20;
+
+        _modelCmb = new ComboBox
+        {
+            Location = new Point(18, y),
+            Size = new Size(252, 28),
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Kutu,
+            ForeColor = Yazi,
+            Font = new Font("Segoe UI", 9f)
+        };
+        _modelYukleniyor = true;
+        foreach (ModelSecenegi secenek in Ayarlar.DesteklenenModeller)
+        {
+            _modelCmb.Items.Add(secenek);
+        }
+
+        int seciliIndeks = 0;
+        for (int i = 0; i < Ayarlar.DesteklenenModeller.Count; i++)
+        {
+            if (string.Equals(Ayarlar.DesteklenenModeller[i].Kod, _chatServisi.SeciliModel, StringComparison.OrdinalIgnoreCase))
+            {
+                seciliIndeks = i;
+                break;
+            }
+        }
+        _modelCmb.SelectedIndex = seciliIndeks;
+        _modelYukleniyor = false;
+        _modelCmb.SelectedIndexChanged += ModelCmb_SelectedIndexChanged;
+        y += 42;
+
         Label rolBaslik = BolumEtiketi("SİSTEM TALİMATI / ROL", y);
         y += 20;
 
         FlowLayoutPanel rolCipPanel = new()
         {
             Location = new Point(18, y),
-            Size = new Size(249, 34),
+            Size = new Size(252, 54),
             BackColor = Color.Transparent,
             WrapContents = true,
             Margin = Padding.Empty
@@ -148,7 +189,7 @@ public sealed class Form1 : Form
         _sistemRolTxt = new TextBox
         {
             Location = new Point(18, y),
-            Size = new Size(249, 108),
+            Size = new Size(252, 98),
             Multiline = true,
             BorderStyle = BorderStyle.FixedSingle,
             BackColor = Kutu,
@@ -157,26 +198,61 @@ public sealed class Form1 : Form
             ScrollBars = ScrollBars.Vertical,
             Text = _chatServisi.SistemTalimati
         };
-        y += 116;
+        y += 106;
 
         _rolUygulaBtn = YanButon("Sistem Rolünü Uygula", y, Kutu, Yazi);
         _rolUygulaBtn.Click += (_, _) => SistemRolunuUygula();
-        y += 44;
+        y += 46;
 
-        Label islemBaslik = BolumEtiketi("OTURUM & BAĞLANTI", y);
-        y += 22;
+        Label gecmisBaslik = BolumEtiketi("SOHBET GEÇMİŞİ", y);
+        y += 20;
 
-        _apiAnahtarBtn = YanButon("API Anahtarı Ayarla", y, Kutu, Yazi);
-        _apiAnahtarBtn.Click += (_, _) => ApiAnahtariDiyaloguAc();
+        _kaydetBtn = new Button
+        {
+            Text = "Kaydet (.json)",
+            Location = new Point(18, y),
+            Size = new Size(122, 34),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Kutu,
+            ForeColor = Yazi,
+            Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        _kaydetBtn.FlatAppearance.BorderColor = Cizgi;
+        _kaydetBtn.Click += (_, _) => GecmisiDisaAktar();
+
+        _yukleBtn = new Button
+        {
+            Text = "Yükle (.json)",
+            Location = new Point(148, y),
+            Size = new Size(122, 34),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Kutu,
+            ForeColor = Yazi,
+            Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        _yukleBtn.FlatAppearance.BorderColor = Cizgi;
+        _yukleBtn.Click += (_, _) => GecmisiIceAktar();
         y += 42;
 
         _temizleBtn = YanButon("Geçmişi Temizle", y, Color.FromArgb(56, 28, 34), Kirmizi);
         _temizleBtn.FlatAppearance.BorderColor = Color.FromArgb(120, 46, 56);
         _temizleBtn.Click += (_, _) => GecmisiTemizle();
+        y += 48;
+
+        Label baglantiBaslik = BolumEtiketi("API YAPILANDIRMASI", y);
+        y += 20;
+
+        _apiAnahtarBtn = YanButon("API Anahtarı Ayarla", y, Kutu, Yazi);
+        _apiAnahtarBtn.Click += (_, _) => ApiAnahtariDiyaloguAc();
 
         solPanel.Controls.AddRange([
-            logoLbl, altLogoLbl, rolBaslik, rolCipPanel,
-            _sistemRolTxt, _rolUygulaBtn, islemBaslik, _apiAnahtarBtn, _temizleBtn
+            logoLbl, altLogoLbl,
+            modelBaslik, _modelCmb,
+            rolBaslik, rolCipPanel, _sistemRolTxt, _rolUygulaBtn,
+            gecmisBaslik, _kaydetBtn, _yukleBtn, _temizleBtn,
+            baglantiBaslik, _apiAnahtarBtn
         ]);
 
         // ── Sağ Ana Alan (Üst Bar + Sohbet + Alt Giriş) ──────────────────────
@@ -316,7 +392,7 @@ public sealed class Form1 : Form
         {
             Text = metin,
             Location = new Point(18, y),
-            Size = new Size(249, 34),
+            Size = new Size(252, 34),
             FlatStyle = FlatStyle.Flat,
             BackColor = arka,
             ForeColor = yazi,
@@ -325,6 +401,101 @@ public sealed class Form1 : Form
         };
         btn.FlatAppearance.BorderColor = Cizgi;
         return btn;
+    }
+
+    private void ModelCmb_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (_modelYukleniyor || _modelCmb.SelectedItem is not ModelSecenegi secilen)
+        {
+            return;
+        }
+
+        _chatServisi.SeciliModel = secilen.Kod;
+        _ayarlar.Kaydet();
+        DurumuGuncelle();
+        _sohbetPaneli.BilgiEkle($"Model değiştirildi: {secilen.GorunenAd}");
+    }
+
+    private void AcilistaGecmisiYukle()
+    {
+        try
+        {
+            IReadOnlyList<Mesaj> kayitli = _gecmisDeposu.Yukle();
+            if (kayitli.Count > 0)
+            {
+                _chatServisi.GecmisYukle(kayitli);
+                _sohbetPaneli.GecmisiYukle(kayitli);
+                _sohbetPaneli.BilgiEkle($"Önceki oturumdan {kayitli.Count} mesaj yüklendi.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _sohbetPaneli.HataEkle($"Kaydedilmiş sohbet geçmişi okunamadı: {ex.Message}");
+        }
+    }
+
+    private void GecmisiDisaAktar()
+    {
+        if (_chatServisi.Gecmis.Count == 0)
+        {
+            _sohbetPaneli.BilgiEkle("Kaydedilecek sohbet mesajı bulunmuyor.");
+            return;
+        }
+
+        using SaveFileDialog sfd = new()
+        {
+            Title = "Sohbet Geçmişini Kaydet",
+            Filter = "JSON Dosyası (*.json)|*.json",
+            FileName = $"sohbet-{DateTime.Now:yyyyMMdd-HHmm}.json"
+        };
+
+        if (sfd.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            _gecmisDeposu.Kaydet(_chatServisi.Gecmis, sfd.FileName);
+            _sohbetPaneli.BilgiEkle($"Sohbet geçmişi kaydedildi: {Path.GetFileName(sfd.FileName)}");
+        }
+        catch (Exception ex)
+        {
+            _sohbetPaneli.HataEkle($"Geçmiş kaydedilemedi: {ex.Message}");
+        }
+    }
+
+    private void GecmisiIceAktar()
+    {
+        if (_istekSuruyor)
+        {
+            return;
+        }
+
+        using OpenFileDialog ofd = new()
+        {
+            Title = "Sohbet Geçmişi Yükle",
+            Filter = "JSON Dosyası (*.json)|*.json"
+        };
+
+        if (ofd.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<Mesaj> yuklenen = _gecmisDeposu.Yukle(ofd.FileName);
+            _chatServisi.GecmisYukle(yuklenen);
+            _sohbetPaneli.GecmisiYukle(yuklenen);
+            _gecmisDeposu.Kaydet(_chatServisi.Gecmis);
+            DurumuGuncelle();
+            _sohbetPaneli.BilgiEkle($"{Path.GetFileName(ofd.FileName)} dosyasından {yuklenen.Count} mesaj yüklendi.");
+        }
+        catch (Exception ex)
+        {
+            _sohbetPaneli.HataEkle($"Geçmiş dosyası okunamadı: {ex.Message}");
+        }
     }
 
     private void SistemRolunuUygula()
@@ -342,6 +513,15 @@ public sealed class Form1 : Form
         }
 
         _chatServisi.GecmisiTemizle();
+        try
+        {
+            _gecmisDeposu.Sil();
+        }
+        catch
+        {
+            // Dosya silinmese bile bellek içi geçmiş temizlenmiştir.
+        }
+
         _sohbetPaneli.Temizle();
         _sohbetPaneli.BilgiEkle("Konuşma geçmişi temizlendi. Yeni bir bağlamla sohbete başlayabilirsiniz.");
         DurumuGuncelle();
@@ -470,6 +650,16 @@ public sealed class Form1 : Form
         {
             Mesaj botYaniti = await _chatServisi.MesajGonderAsync(metin, _istekIptal.Token);
             _sohbetPaneli.MesajEkle(botYaniti);
+
+            // Başarılı yanıt sonrası geçmişi otomatik yerel JSON dosyasına yedekle
+            try
+            {
+                _gecmisDeposu.Kaydet(_chatServisi.Gecmis);
+            }
+            catch
+            {
+                // Otomatik yedekleme başarısız olsa bile sohbet akışı kesilmez.
+            }
         }
         catch (ChatServisiException ex)
         {
@@ -493,8 +683,11 @@ public sealed class Form1 : Form
     {
         _istekSuruyor = suruyor;
         _mesajTxt.Enabled = !suruyor;
+        _modelCmb.Enabled = !suruyor;
         _temizleBtn.Enabled = !suruyor;
         _rolUygulaBtn.Enabled = !suruyor;
+        _kaydetBtn.Enabled = !suruyor;
+        _yukleBtn.Enabled = !suruyor;
         _gonderBtn.Text = suruyor ? "İptal" : "Gönder";
         _gonderBtn.BackColor = suruyor ? Kirmizi : Vurgu;
         _sohbetPaneli.BotYaziyorAyarla(suruyor, $"{_chatServisi.SeciliModel} yazıyor...");
