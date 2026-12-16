@@ -47,7 +47,7 @@ Proje, Nesne Tabanlı Programlama ve SOLID ilkelerine uygun olarak katmanlı tas
 
 ### 1. Depoyu Klonlayın
 ```bash
-git clone https://github.com/<kullanici-adiniz>/YMH219-Chatbot.git
+git clone https://github.com/halithacbekkur/YMH219-Chatbot.git
 cd YMH219-Chatbot
 ```
 
