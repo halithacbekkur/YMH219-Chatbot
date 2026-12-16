@@ -123,12 +123,25 @@ public sealed class Form1 : Form
         _modelCmb = new ComboBox
         {
             Location = new Point(18, y),
-            Size = new Size(252, 28),
+            Size = new Size(252, 30),
             DropDownStyle = ComboBoxStyle.DropDownList,
+            DrawMode = DrawMode.OwnerDrawFixed,
+            ItemHeight = 24,
             FlatStyle = FlatStyle.Flat,
             BackColor = Kutu,
             ForeColor = Yazi,
             Font = new Font("Segoe UI", 9f)
+        };
+        _modelCmb.DrawItem += (_, e) =>
+        {
+            if (e.Index < 0) return;
+            bool secili = (e.State & DrawItemState.Selected) != 0;
+            using SolidBrush bg = new(secili ? Vurgu : Kutu);
+            e.Graphics.FillRectangle(bg, e.Bounds);
+            string metin = _modelCmb.Items[e.Index]?.ToString() ?? string.Empty;
+            Rectangle alan = new(e.Bounds.Left + 6, e.Bounds.Top, e.Bounds.Width - 10, e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, metin, _modelCmb.Font, alan, Color.White,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
         _modelYukleniyor = true;
         foreach (ModelSecenegi secenek in Ayarlar.DesteklenenModeller)
@@ -156,7 +169,7 @@ public sealed class Form1 : Form
         FlowLayoutPanel rolCipPanel = new()
         {
             Location = new Point(18, y),
-            Size = new Size(252, 54),
+            Size = new Size(252, 62),
             BackColor = Color.Transparent,
             WrapContents = true,
             Margin = Padding.Empty
@@ -185,7 +198,7 @@ public sealed class Form1 : Form
             rolCipPanel.Controls.Add(cip);
         }
 
-        y += 58;
+        y += 66;
         _sistemRolTxt = new TextBox
         {
             Location = new Point(18, y),

@@ -134,6 +134,11 @@ public sealed class SohbetPaneli : Panel
     {
         base.OnResize(e);
         Yerlestir();
+        if (_ogeler.Count > 0)
+        {
+            EnAltaKaydir();
+        }
+
         Invalidate();
     }
 
@@ -195,7 +200,7 @@ public sealed class SohbetPaneli : Panel
         _yerlesim.Clear();
         int y = DisBosluk;
         int w = Math.Max(300, ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4);
-        TextFormatFlags olcumBayraklari = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding;
+        TextFormatFlags olcumBayraklari = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
 
         foreach (GorselMesaj oge in _ogeler)
         {
@@ -203,8 +208,8 @@ public sealed class SohbetPaneli : Panel
             {
                 int maksSistem = Math.Max(200, w - 64);
                 Size sz = TextRenderer.MeasureText(oge.Mesaj.Metin, _sistemFont, new Size(maksSistem, int.MaxValue), olcumBayraklari);
-                int bw = Math.Min(maksSistem + 28, sz.Width + 28);
-                int bh = sz.Height + 14;
+                int bw = Math.Min(maksSistem + 32, sz.Width + 32);
+                int bh = sz.Height + 16;
                 Rectangle rect = new((w - bw) / 2, y, bw, bh);
                 _yerlesim.Add(rect);
                 y += bh + BalonArasi;
@@ -212,18 +217,26 @@ public sealed class SohbetPaneli : Panel
             }
 
             bool kullaniciMi = oge.Mesaj.Rol == MesajRolu.Kullanici;
-            int icMaks = Math.Max(140, MaksBalonGenisligi - 2 * IcBosluk);
+            int icMaks = Math.Max(160, MaksBalonGenisligi - 2 * IcBosluk);
             Size metinBoyut = TextRenderer.MeasureText(oge.Mesaj.Metin, _metinFont, new Size(icMaks, int.MaxValue), olcumBayraklari);
 
             string baslik = kullaniciMi ? "Sen" : BotBasligi(oge.Mesaj.Model);
             Size baslikBoyut = TextRenderer.MeasureText(baslik, _baslikFont);
             Size zamanBoyut = TextRenderer.MeasureText("00:00", _zamanFont);
 
-            int baslikSatirGenisligi = baslikBoyut.Width + zamanBoyut.Width + 18;
-            int balonGenislik = Math.Max(metinBoyut.Width, baslikSatirGenisligi) + 2 * IcBosluk;
-            balonGenislik = Math.Min(balonGenislik, MaksBalonGenisligi);
+            int baslikSatirGenisligi = baslikBoyut.Width + zamanBoyut.Width + 24;
+            int icGenislik = Math.Min(icMaks, Math.Max(metinBoyut.Width + 6, baslikSatirGenisligi));
+            int balonGenislik = icGenislik + 2 * IcBosluk;
 
-            int balonYukseklik = baslikBoyut.Height + 6 + metinBoyut.Height + 2 * IcBosluk;
+            // Nihai iç genişliğe göre yüksekliği yeniden ölçerek satır kırpılmasını tamamen önle
+            Size kesinMetinBoyut = TextRenderer.MeasureText(
+                oge.Mesaj.Metin,
+                _metinFont,
+                new Size(icGenislik, int.MaxValue),
+                olcumBayraklari);
+
+            int baslikYukseklik = Math.Max(20, baslikBoyut.Height + 4);
+            int balonYukseklik = baslikYukseklik + 6 + kesinMetinBoyut.Height + 2 * IcBosluk + 4;
             int x = kullaniciMi
                 ? w - balonGenislik - DisBosluk
                 : DisBosluk + AvatarBoyut + 10;
@@ -259,7 +272,7 @@ public sealed class SohbetPaneli : Panel
         }
 
         int oy = AutoScrollPosition.Y;
-        TextFormatFlags cizimBayraklari = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding;
+        TextFormatFlags cizimBayraklari = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
 
         for (int i = 0; i < _ogeler.Count; i++)
         {
@@ -327,9 +340,9 @@ public sealed class SohbetPaneli : Panel
 
             Rectangle metinRect = new(
                 rect.Left + IcBosluk,
-                rect.Top + IcBosluk + 22,
+                rect.Top + IcBosluk + 24,
                 rect.Width - 2 * IcBosluk,
-                rect.Height - 2 * IcBosluk - 22);
+                rect.Height - 2 * IcBosluk - 24);
 
             TextRenderer.DrawText(g, oge.Mesaj.Metin, _metinFont, metinRect, Yazi, cizimBayraklari);
         }
