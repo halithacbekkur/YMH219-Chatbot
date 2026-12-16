@@ -16,7 +16,7 @@ public sealed record ModelSecenegi(string Kod, string GorunenAd)
 /// </summary>
 public sealed class Ayarlar
 {
-    public const string VarsayilanModel = "gemini-4-hydrogen";
+    public const string VarsayilanModel = "gemini-3.5-flash-lite";
     public const string OrnekAnahtarMetni = "BURAYA_GEMINI_API_ANAHTARINIZI_YAZIN";
     public const string VarsayilanSistemTalimati =
         "Sen YMH219 Nesne Tabanlı Programlama dersi için yardımcı bir yapay zeka asistanısın. Yanıtlarını anlaşılır, düzenli ve Türkçe ver.";
@@ -29,12 +29,9 @@ public sealed class Ayarlar
 
     public static IReadOnlyList<ModelSecenegi> DesteklenenModeller { get; } =
     [
-        new("gemini-4-hydrogen", "Gemini 4 Hydrogen (Hızlı & Varsayılan)"),
-        new("gemini-4-argon", "Gemini 4 Argon (Verimli Akıl Yürütme)"),
-        new("gemini-4-neon", "Gemini 4 Neon (Gelişmiş Akıl Yürütme)"),
-        new("gemini-4-carbon", "Gemini 4 Carbon (En Güçlü Model)"),
-        new("gemini-3.8-flash", "Gemini 3.8 Flash (Dengeli)"),
-        new("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (Ultra Hafif)")
+        new("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (Varsayılan)"),
+        new("gemini-3.6-flash", "Gemini 3.6 Flash (Hızlı & Dengeli)"),
+        new("gemini-3.8-flash", "Gemini 3.8 Flash (Gelişmiş Flash)")
     ];
 
     public string ApiKey { get; set; } = string.Empty;
@@ -81,7 +78,8 @@ public sealed class Ayarlar
             ayarlar.ApiKey = ortamAnahtari.Trim();
         }
 
-        if (string.IsNullOrWhiteSpace(ayarlar.Model))
+        if (string.IsNullOrWhiteSpace(ayarlar.Model) ||
+            !DesteklenenModeller.Any(m => string.Equals(m.Kod, ayarlar.Model, StringComparison.OrdinalIgnoreCase)))
         {
             ayarlar.Model = VarsayilanModel;
         }

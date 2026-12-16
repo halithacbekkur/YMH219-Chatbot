@@ -77,21 +77,35 @@ public sealed class GeminiIstemcisi : IGeminiIstemcisi
 
         string jsonGovde = JsonSerializer.Serialize(govde, JsonAyarlari);
 
-        using HttpRequestMessage istek = new(HttpMethod.Post, InteractionsEndpoint)
-        {
-            Content = new StringContent(jsonGovde, Encoding.UTF8, "application/json")
-        };
-        istek.Headers.Add("x-goog-api-key", apiKey.Trim());
-        istek.Headers.Add("Api-Revision", ApiRevision);
-
         using CancellationTokenSource zamanAsimi = CancellationTokenSource.CreateLinkedTokenSource(iptal);
         zamanAsimi.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSaniye, 5, 300)));
 
-        using HttpResponseMessage yanit = await _httpClient.SendAsync(istek, zamanAsimi.Token);
-        string yanitMetni = await yanit.Content.ReadAsStringAsync(zamanAsimi.Token);
-
-        if (!yanit.IsSuccessStatusCode)
+        // Geçici 503/500 sunucu yoğunluğunda 1 kez kısa beklemeyle otomatik tekrar dene
+        const int maksDeneme = 2;
+        for (int deneme = 1; deneme <= maksDeneme; deneme++)
         {
+            using HttpRequestMessage istek = new(HttpMethod.Post, InteractionsEndpoint)
+            {
+                Content = new StringContent(jsonGovde, Encoding.UTF8, "application/json")
+            };
+            istek.Headers.Add("x-goog-api-key", apiKey.Trim());
+            istek.Headers.Add("Api-Revision", ApiRevision);
+
+            using HttpResponseMessage yanit = await _httpClient.SendAsync(istek, zamanAsimi.Token);
+            string yanitMetni = await yanit.Content.ReadAsStringAsync(zamanAsimi.Token);
+
+            if (yanit.IsSuccessStatusCode)
+            {
+                return YanitiCozumle(yanitMetni);
+            }
+
+            bool geciciSunucuHatasi = yanit.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.InternalServerError;
+            if (geciciSunucuHatasi && deneme < maksDeneme)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(1500), zamanAsimi.Token);
+                continue;
+            }
+
             string? sunucuHatasi = HataMesajiniCikar(yanitMetni);
             string aciklama = string.IsNullOrWhiteSpace(sunucuHatasi)
                 ? $"HTTP {(int)yanit.StatusCode} ({yanit.ReasonPhrase})"
@@ -100,7 +114,7 @@ public sealed class GeminiIstemcisi : IGeminiIstemcisi
             throw new HttpRequestException(aciklama, inner: null, statusCode: yanit.StatusCode);
         }
 
-        return YanitiCozumle(yanitMetni);
+        throw new HttpRequestException("Gemini sunucusundan yanıt alınamadı.");
     }
 
     internal static GeminiYanit YanitiCozumle(string json)

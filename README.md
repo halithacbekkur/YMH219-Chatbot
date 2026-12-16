@@ -36,7 +36,7 @@ Proje, Nesne Tabanlı Programlama ve SOLID ilkelerine uygun olarak katmanlı tas
 - Tüm API/ağ hatalarında sohbet alanında kırmızı uyarı balonu gösterilir; uygulama çökmez.
 
 ### İsteğe Bağlı Geliştirmeler (Tamamı Eklendi)
-- **Model Seçimi:** `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash` ve `gemini-3.5-flash-lite` modelleri arasında anlık geçiş.
+- **Model Seçimi:** Ücretsiz katman dostu Flash ve Flash-Lite modelleri (`gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-3.8-flash`) arasında anlık geçiş ve geçici `503` yoğunluğunda otomatik tekrar deneme.
 - **Sistem Talimatı / Rol Verme:** Özelleştirilebilir sistem rolü alanı ve hazır roller (*NTP Ders Asistanı*, *Kod İnceleyici*, *Özetleyici*).
 - **Sohbet Geçmişini Dosyaya Kaydetme / Okuma:** Otomatik yerel JSON yedekleme + açılışta yükleme + `Kaydet (.json)` / `Yükle (.json)` ile dışa ve içe aktarma.
 - **Geçmişi Temizleme:** Tek tıkla hem bellek içi bağlamı hem yerel geçmiş kaydını sıfırlama.

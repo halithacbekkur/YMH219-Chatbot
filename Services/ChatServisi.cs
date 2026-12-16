@@ -171,15 +171,19 @@ public sealed class ChatServisi : IChatServisi
             ex),
         HttpStatusCode.TooManyRequests => new ChatServisiException(
             ChatHataTuru.KotaAsildi,
-            "API istek limiti aşıldı (429). Lütfen biraz bekleyip tekrar deneyin.",
+            "API istek limiti aşıldı (429). Kısa süre bekleyin veya Flash-Lite modelini seçin.",
             ex),
         HttpStatusCode.BadRequest => new ChatServisiException(
             ChatHataTuru.GecersizGirdi,
             $"API isteği reddetti (400): {ex.Message}",
             ex),
+        HttpStatusCode.ServiceUnavailable => new ChatServisiException(
+            ChatHataTuru.SunucuHatasi,
+            "Gemini sunucusu şu an yoğun (503). Birkaç saniye sonra tekrar deneyin.",
+            ex),
         >= HttpStatusCode.InternalServerError => new ChatServisiException(
             ChatHataTuru.SunucuHatasi,
-            "Gemini sunucusunda geçici bir hata oluştu (5xx). Lütfen biraz sonra tekrar deneyin.",
+            $"Gemini sunucusunda geçici bir hata oluştu ({(int)ex.StatusCode}): {ex.Message}",
             ex),
         _ => new ChatServisiException(
             ChatHataTuru.AgHatasi,
